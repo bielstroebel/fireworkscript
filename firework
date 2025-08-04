@@ -1,0 +1,366 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+
+-- Variables
+local slowGravityOn = false
+local isRagdoll = false
+local bodyForce
+local currentCharacter
+local humanoidConnection
+
+-- Create GUI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "FE_GravityRagdollThrowGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Main frame with RGB border
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 220, 0, 280)
+mainFrame.Position = UDim2.new(0, 20, 0, 20)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+-- RGB Border frame
+local borderFrame = Instance.new("Frame")
+borderFrame.Size = UDim2.new(1, 6, 1, 6)
+borderFrame.Position = UDim2.new(0, -3, 0, -3)
+borderFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+borderFrame.BorderSizePixel = 0
+borderFrame.ZIndex = mainFrame.ZIndex - 1
+borderFrame.Parent = mainFrame
+
+-- Corner radius for main frame
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+-- Corner radius for border
+local borderCorner = Instance.new("UICorner")
+borderCorner.CornerRadius = UDim.new(0, 15)
+borderCorner.Parent = borderFrame
+
+-- Title
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, 0, 0, 40)
+titleLabel.Position = UDim2.new(0, 0, 0, 10)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "⚡ RAGDOLL MENU"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 18
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Parent = mainFrame
+
+-- RGB Animation
+spawn(function()
+    local hue = 0
+    while borderFrame.Parent do
+        hue = (hue + 1) % 360
+        local r, g, b = Color3.fromHSV(hue / 360, 1, 1):ToRGB()
+        borderFrame.BackgroundColor3 = Color3.fromRGB(r * 255, g * 255, b * 255)
+        wait(0.05)
+    end
+end)
+
+local function createButton(text, posY, icon)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 45)
+    btn.Position = UDim2.new(0, 10, 0, posY)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+    btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.Text = icon .. " " .. text
+    btn.BorderSizePixel = 0
+    btn.Parent = mainFrame
+
+    -- Button corner
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = btn
+
+    -- Button gradient
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 45, 60)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(35, 35, 50))
+    }
+    gradient.Rotation = 90
+    gradient.Parent = btn
+
+    -- Hover effect
+    btn.MouseEnter:Connect(function()
+        btn:TweenSize(UDim2.new(1, -16, 0, 47), "Out", "Quad", 0.2, true)
+        btn:TweenPosition(UDim2.new(0, 8, 0, posY - 1), "Out", "Quad", 0.2, true)
+    end)
+
+    btn.MouseLeave:Connect(function()
+        btn:TweenSize(UDim2.new(1, -20, 0, 45), "Out", "Quad", 0.2, true)
+        btn:TweenPosition(UDim2.new(0, 10, 0, posY), "Out", "Quad", 0.2, true)
+    end)
+
+    return btn
+end
+
+local gravityButton = createButton("Slow Gravity: OFF", 60, "🌍")
+local ragdollButton = createButton("Ragdoll", 115, "🤸")
+local throwButton = createButton("Throw", 170, "🚀")
+local resetButton = createButton("Reset", 225, "♻️")
+
+-- Inicializar throw button como desabilitado
+throwButton.AutoButtonColor = false
+local throwGradient = throwButton:FindFirstChild("UIGradient")
+throwGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 25, 35)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 20, 30))
+}
+throwButton.TextColor3 = Color3.fromRGB(100, 100, 100)
+throwButton.Active = false
+
+-- Slow gravity functions
+local function enableSlowGravity()
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    if bodyForce then bodyForce:Destroy() end
+    
+    bodyForce = Instance.new("BodyForce")
+    bodyForce.Force = Vector3.new(0, hrp:GetMass() * 130, 0)
+    bodyForce.Parent = hrp
+end
+
+local function disableSlowGravity()
+    if bodyForce and bodyForce.Parent then
+        bodyForce:Destroy()
+        bodyForce = nil
+    end
+end
+
+-- Gravity button
+gravityButton.MouseButton1Click:Connect(function()
+    slowGravityOn = not slowGravityOn
+    local gravityGradient = gravityButton:FindFirstChild("UIGradient")
+    if slowGravityOn then
+        gravityButton.Text = "🌍 Slow Gravity: ON"
+        gravityGradient.Color = ColorSequence.new{
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 120, 60)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 100, 50))
+        }
+        gravityButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+        enableSlowGravity()
+    else
+        gravityButton.Text = "🌍 Slow Gravity: OFF"
+        gravityGradient.Color = ColorSequence.new{
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 45, 60)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(35, 35, 50))
+        }
+        gravityButton.TextColor3 = Color3.fromRGB(220, 220, 220)
+        disableSlowGravity()
+    end
+end)
+
+-- Ragdoll function
+local function doRagdoll()
+    local char = player.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or isRagdoll then return end
+
+    isRagdoll = true
+    hum.PlatformStand = true
+
+    for _, joint in pairs(char:GetChildren()) do
+        if joint:IsA("Motor6D") then
+            local part0 = joint.Part0
+            local part1 = joint.Part1
+            if part0 and part1 then
+                local att0 = Instance.new("Attachment")
+                local att1 = Instance.new("Attachment")
+                att0.Position = joint.C0.Position
+                att1.Position = joint.C1.Position
+                att0.Parent = part0
+                att1.Parent = part1
+
+                local ballSocket = Instance.new("BallSocketConstraint")
+                ballSocket.Attachment0 = att0
+                ballSocket.Attachment1 = att1
+                ballSocket.Parent = char
+
+                joint:Destroy()
+            end
+        end
+    end
+
+    -- Enable throw button
+    throwButton.Active = true
+    local throwGradient = throwButton:FindFirstChild("UIGradient")
+    throwGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 60, 0)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(100, 50, 0))
+    }
+    throwButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    
+    local ragdollGradient = ragdollButton:FindFirstChild("UIGradient")
+    ragdollGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 120, 60)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 100, 50))
+    }
+    ragdollButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+end
+
+ragdollButton.MouseButton1Click:Connect(doRagdoll)
+
+-- Throw function com fling maluco
+local function doThrow()
+    if not isRagdoll then return end
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    -- Fling velocity mais forte
+    local bodyVelocity = Instance.new("BodyVelocity")
+    local throwSpeed = slowGravityOn and 80 or 120
+    local randomX = math.random(-20, 20)
+    local randomZ = math.random(-20, 20)
+    local throwDirection = (hrp.CFrame.LookVector * throwSpeed) + Vector3.new(randomX, 25, randomZ)
+    
+    bodyVelocity.Velocity = throwDirection
+    bodyVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    bodyVelocity.Parent = hrp
+
+    -- Spin maluco em todos os eixos
+    local bodyAngularVelocity = Instance.new("BodyAngularVelocity")
+    bodyAngularVelocity.AngularVelocity = Vector3.new(
+        math.random(-50, 50), -- X axis - front/back flips
+        math.random(-50, 50), -- Y axis - spinning
+        math.random(-50, 50)  -- Z axis - side rolls
+    )
+    bodyAngularVelocity.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    bodyAngularVelocity.Parent = hrp
+
+    -- Adiciona mais força para cada parte do corpo para fling mais realista
+    for _, part in pairs(char:GetChildren()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            local partVelocity = Instance.new("BodyVelocity")
+            partVelocity.Velocity = Vector3.new(
+                math.random(-30, 30),
+                math.random(10, 40),
+                math.random(-30, 30)
+            )
+            partVelocity.MaxForce = Vector3.new(5e5, 5e5, 5e5)
+            partVelocity.Parent = part
+            game.Debris:AddItem(partVelocity, 0.2)
+        end
+    end
+
+    -- Clean up depois de mais tempo para deixar o fling durar mais
+    game.Debris:AddItem(bodyVelocity, 0.5)
+    game.Debris:AddItem(bodyAngularVelocity, 1.2)
+end
+
+throwButton.MouseButton1Click:Connect(doThrow)
+
+-- Reset function
+local function resetEverything()
+    print("RESETANDO TUDO") -- Debug
+    
+    -- Reset variables
+    slowGravityOn = false
+    isRagdoll = false
+    
+    -- Reset gravity button
+    gravityButton.Text = "🌍 Slow Gravity: OFF"
+    local gravityGradient = gravityButton:FindFirstChild("UIGradient")
+    gravityGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 45, 60)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(35, 35, 50))
+    }
+    gravityButton.TextColor3 = Color3.fromRGB(220, 220, 220)
+    
+    -- Reset ragdoll button
+    local ragdollGradient = ragdollButton:FindFirstChild("UIGradient")
+    ragdollGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 45, 60)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(35, 35, 50))
+    }
+    ragdollButton.TextColor3 = Color3.fromRGB(220, 220, 220)
+    
+    -- Reset throw button
+    throwButton.Active = false
+    local throwGradient = throwButton:FindFirstChild("UIGradient")
+    throwGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 25, 35)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 20, 30))
+    }
+    throwButton.TextColor3 = Color3.fromRGB(100, 100, 100)
+    
+    -- Clean up forces
+    disableSlowGravity()
+    
+    -- Reset humanoid if exists
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.PlatformStand = false
+        end
+    end
+end
+
+-- Manual reset button
+resetButton.MouseButton1Click:Connect(resetEverything)
+
+-- Character management
+local function onCharacterSpawned(character)
+    print("NOVO PERSONAGEM DETECTADO") -- Debug
+    currentCharacter = character
+    
+    -- Reset everything when new character spawns
+    resetEverything()
+    
+    -- Wait for humanoid
+    local humanoid = character:WaitForChild("Humanoid")
+    
+    -- Disconnect old connection
+    if humanoidConnection then
+        humanoidConnection:Disconnect()
+    end
+    
+    -- Connect death event
+    humanoidConnection = humanoid.Died:Connect(function()
+        print("JOGADOR MORREU") -- Debug
+        wait(0.1) -- Small delay
+        resetEverything()
+    end)
+    
+    -- Re-apply slow gravity if it was on
+    if slowGravityOn then
+        wait(0.2)
+        enableSlowGravity()
+    end
+end
+
+-- Connect to character spawning
+player.CharacterAdded:Connect(onCharacterSpawned)
+
+-- Handle existing character
+if player.Character then
+    onCharacterSpawned(player.Character)
+end
+
+-- Monitor character changes with RunService (backup method)
+local lastCharacter
+RunService.Heartbeat:Connect(function()
+    if player.Character ~= lastCharacter then
+        if player.Character then
+            print("MUDANÇA DE PERSONAGEM DETECTADA") -- Debug
+            onCharacterSpawned(player.Character)
+        end
+        lastCharacter = player.Character
+    end
+end)
